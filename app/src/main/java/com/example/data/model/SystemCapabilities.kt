@@ -12,7 +12,7 @@ object SystemCapabilities {
 
     fun notificationListenerEnabled(context: Context): Boolean = enabledServices(
         context,
-        Settings.Secure.ENABLED_NOTIFICATION_LISTENERS
+        "enabled_notification_listeners"
     ).contains("${context.packageName}/com.example.notification.OriaNotificationListenerService")
 
     fun overlayEnabled(context: Context): Boolean = Settings.canDrawOverlays(context)
