@@ -132,24 +132,27 @@ fun NotificationShadeSheet(
         ),
         modifier = modifier.fillMaxSize()
     ) {
-        // Full screen container with smooth blur / scrim backdrop
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (!isLowRamMode && animatedBlurRadius > 0.dp) {
-                        Modifier.blur(animatedBlurRadius)
-                    } else {
-                        Modifier
-                    }
-                )
-                .background(Color.Black.copy(alpha = animatedScrimAlpha))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onClose() }
-        ) {
-            // Main Shade Sheet container
+        // Keep the backdrop separate from the sheet content. Applying blur to
+        // the parent also blurs every notification, label and control inside it.
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (!isLowRamMode && animatedBlurRadius > 0.dp) {
+                            Modifier.blur(animatedBlurRadius)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .background(Color.Black.copy(alpha = animatedScrimAlpha))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onClose() }
+            )
+
+            // Main Shade Sheet container stays sharp above the backdrop.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
