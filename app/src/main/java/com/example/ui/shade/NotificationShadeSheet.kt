@@ -155,8 +155,7 @@ fun NotificationShadeSheet(
             // Main Shade Sheet container stays sharp above the backdrop.
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.92f)
+                    .fillMaxSize()
                     .offset { IntOffset(0, dragOffsetY.coerceAtMost(0f).roundToInt()) }
                     .graphicsLayer {
                         // Smooth hardware-accelerated translation
