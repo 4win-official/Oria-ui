@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,6 +30,7 @@ import com.example.data.model.LauncherTheme
 import com.example.data.model.NotificationItem
 import com.example.data.model.RecentAppItem
 import com.example.data.model.StatusBarStyle
+import com.example.data.model.SystemCapabilities
 import com.example.data.model.ToastIconType
 import com.example.data.model.VolumeOverlayState
 import com.example.data.repository.AppsRepository
@@ -36,6 +38,8 @@ import com.example.data.repository.BatteryInfo
 import com.example.data.repository.RamStats
 import com.example.data.repository.SystemControlRepository
 import com.example.gesture.LauncherGestureService
+import com.example.accessibility.OriaAccessibilityService
+import com.example.notification.OriaNotificationListenerService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,12 +124,28 @@ class LauncherViewModel(
     private val _isPermissionDialogOpen = MutableStateFlow(false)
     val isPermissionDialogOpen: StateFlow<Boolean> = _isPermissionDialogOpen.asStateFlow()
 
+    private val _accessibilityEnabled = MutableStateFlow(false)
+    val accessibilityEnabled: StateFlow<Boolean> = _accessibilityEnabled.asStateFlow()
+    private val _notificationListenerEnabled = MutableStateFlow(false)
+    val notificationListenerEnabled: StateFlow<Boolean> = _notificationListenerEnabled.asStateFlow()
+    private val _overlayEnabled = MutableStateFlow(false)
+    val overlayEnabled: StateFlow<Boolean> = _overlayEnabled.asStateFlow()
+    private val _writeSettingsEnabled = MutableStateFlow(false)
+    val writeSettingsEnabled: StateFlow<Boolean> = _writeSettingsEnabled.asStateFlow()
+    private val _notificationPolicyEnabled = MutableStateFlow(false)
+    val notificationPolicyEnabled: StateFlow<Boolean> = _notificationPolicyEnabled.asStateFlow()
+
     val hasMissingPermissions: StateFlow<Boolean> = combine(
         _hasCameraPermission,
         _hasNotificationPermission,
-        _isDefaultLauncher
-    ) { cam, notif, defaultHome ->
-        !cam || !notif || !defaultHome
+        _isDefaultLauncher,
+        _accessibilityEnabled,
+        _notificationListenerEnabled,
+        _overlayEnabled,
+        _writeSettingsEnabled,
+        _notificationPolicyEnabled
+    ) { states ->
+        states.any { it == false }
     }.stateIn(viewModelScope, SharingStarted.Lazily, true)
 
     private var permissionReminderJob: Job? = null
@@ -359,6 +379,10 @@ class LauncherViewModel(
 
     fun lockScreen() {
         systemControlRepository.performHapticFeedback()
+        if (_accessibilityEnabled.value && OriaAccessibilityService.perform(OriaAccessibilityService.ACTION_LOCK_SCREEN)) {
+            _isPowerMenuOpen.value = false
+            return
+        }
         _isScreenLocked.value = true
         _isPowerMenuOpen.value = false
         _isControlCenterOpen.value = false
@@ -468,6 +492,9 @@ class LauncherViewModel(
 
     fun dismissNotification(id: String) {
         systemControlRepository.performHapticFeedback()
+        if (id.startsWith("system:")) {
+            OriaNotificationListenerService.dismiss(id)
+        }
         val isPermission = id in setOf("perm_camera", "perm_notif", "setup_default_home")
         _notifications.value = _notifications.value.filter { it.id != id }
         if (isPermission) {
@@ -727,16 +754,47 @@ class LauncherViewModel(
 
     fun openDefaultHomeSettings(context: Context) {
         try {
-            val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.getSystemService(RoleManager::class.java)
+                    ?.createRequestRoleIntent(RoleManager.ROLE_HOME)
+            } else {
+                Intent(Settings.ACTION_HOME_SETTINGS)
+            }?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            if (intent != null) context.startActivity(intent)
         } catch (e: Exception) {
             try {
                 context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (ex: Exception) {
                 // Ignore
             }
+        }
+    }
+
+    fun openAccessibilitySettings(context: Context) = openSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS)
+
+    fun openNotificationListenerSettings(context: Context) =
+        openSettings(context, "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+
+    fun openOverlaySettings(context: Context) =
+        openSettings(context, Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+
+    fun openWriteSettings(context: Context) =
+        openSettings(context, Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+    fun openNotificationPolicySettings(context: Context) =
+        openSettings(context, Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+
+    private fun openSettings(context: Context, action: String, dataUri: Uri? = null) {
+        try {
+            val intent = Intent(action).apply {
+                data = dataUri
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
@@ -761,12 +819,26 @@ class LauncherViewModel(
         }
         _hasNotificationPermission.value = notifGranted
 
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val resolve = context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-        val defaultHome = resolve?.activityInfo?.packageName == context.packageName
+        val defaultHome = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            context.getSystemService(RoleManager::class.java)
+                ?.isRoleHeld(RoleManager.ROLE_HOME) == true
+        } else {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolve = context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            resolve?.activityInfo?.packageName == context.packageName
+        }
         _isDefaultLauncher.value = defaultHome
+        _accessibilityEnabled.value = SystemCapabilities.accessibilityEnabled(context)
+        _notificationListenerEnabled.value = SystemCapabilities.notificationListenerEnabled(context)
+        _overlayEnabled.value = SystemCapabilities.overlayEnabled(context)
+        _writeSettingsEnabled.value = SystemCapabilities.writeSettingsEnabled(context)
+        _notificationPolicyEnabled.value = SystemCapabilities.notificationPolicyEnabled(context)
 
         val currentList = _notifications.value.toMutableList()
+        currentList.removeAll { it.id.startsWith("system:") }
+        if (_notificationListenerEnabled.value) {
+            currentList.addAll(0, OriaNotificationListenerService.snapshot())
+        }
 
         // 1. Camera permission persistent notification ("هی بگه که فلان دسترسی رو ندارم و بده")
         if (!camGranted) {

@@ -56,8 +56,19 @@ fun OriaPermissionSetupDialog(
     hasCameraPermission: Boolean,
     hasNotificationPermission: Boolean,
     isDefaultLauncher: Boolean,
+    accessibilityEnabled: Boolean,
+    notificationListenerEnabled: Boolean,
+    overlayEnabled: Boolean,
+    writeSettingsEnabled: Boolean,
+    notificationPolicyEnabled: Boolean,
+    allPermissionsGranted: Boolean,
     onRequestPermissions: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenWriteSettings: () -> Unit,
+    onOpenNotificationPolicySettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     if (!isOpen) return
@@ -67,7 +78,7 @@ fun OriaPermissionSetupDialog(
     val bgColor = Color(0xFF000000)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (allPermissionsGranted) onDismiss() },
         sheetState = sheetState,
         containerColor = bgColor,
         dragHandle = null
@@ -101,7 +112,8 @@ fun OriaPermissionSetupDialog(
                 }
 
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = { if (allPermissionsGranted) onDismiss() },
+                    enabled = allPermissionsGranted,
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
@@ -152,6 +164,61 @@ fun OriaPermissionSetupDialog(
                 onAction = onSetDefaultLauncher
             )
 
+            PermissionItemCard(
+                icon = Icons.Default.Settings,
+                title = "کنترل‌های سیستمی (Accessibility)",
+                subtitle = "با رضایت شما، اجرای رسمی Quick Settings، اعلان‌ها، Home، Back، Recents و قفل صفحه.",
+                isGranted = accessibilityEnabled,
+                accentColor = Color(0xFFBF5AF2),
+                cardBg = cardBg,
+                actionLabel = if (!accessibilityEnabled) "فعال‌سازی" else null,
+                onAction = onOpenAccessibilitySettings
+            )
+
+            PermissionItemCard(
+                icon = Icons.Default.NotificationsActive,
+                title = "خواندن اعلان‌های واقعی",
+                subtitle = "برای ساخت Notification Center واقعی Oria UI؛ فقط پس از فعال‌سازی توسط شما.",
+                isGranted = notificationListenerEnabled,
+                accentColor = Color(0xFFFF9F0A),
+                cardBg = cardBg,
+                actionLabel = if (!notificationListenerEnabled) "فعال‌سازی" else null,
+                onAction = onOpenNotificationListenerSettings
+            )
+
+            PermissionItemCard(
+                icon = Icons.Default.Settings,
+                title = "پنل شناور Liquid Glass",
+                subtitle = "نمایش کنترل‌های Oria روی اپ‌ها؛ نیازمند مجوز نمایش روی سایر برنامه‌ها.",
+                isGranted = overlayEnabled,
+                accentColor = Color(0xFF64D2FF),
+                cardBg = cardBg,
+                actionLabel = if (!overlayEnabled) "فعال‌سازی" else null,
+                onAction = onOpenOverlaySettings
+            )
+
+            PermissionItemCard(
+                icon = Icons.Default.Settings,
+                title = "روشنایی و تنظیمات سیستم",
+                subtitle = "اجازه‌ی اعمال روشنایی از کنترل‌سنتر؛ اندروید این مجوز را در صفحه‌ی سیستم تأیید می‌کند.",
+                isGranted = writeSettingsEnabled,
+                accentColor = Color(0xFFFFD60A),
+                cardBg = cardBg,
+                actionLabel = if (!writeSettingsEnabled) "فعال‌سازی" else null,
+                onAction = onOpenWriteSettings
+            )
+
+            PermissionItemCard(
+                icon = Icons.Default.Settings,
+                title = "حالت مزاحم نشوید (اختیاری)",
+                subtitle = "برای کنترل حالت‌های زنگ و DND؛ بدون این مجوز، بقیه‌ی قابلیت‌ها همچنان کار می‌کنند.",
+                isGranted = notificationPolicyEnabled,
+                accentColor = Color(0xFF30D158),
+                cardBg = cardBg,
+                actionLabel = if (!notificationPolicyEnabled) "فعال‌سازی" else null,
+                onAction = onOpenNotificationPolicySettings
+            )
+
             Spacer(modifier = Modifier.height(8.dp))
 
             // Main Grant Action Button
@@ -177,26 +244,9 @@ fun OriaPermissionSetupDialog(
                 )
             }
 
-            // Secondary Continue Button (Allows continuing even if user does not want to grant immediately)
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .testTag("continue_without_permissions_button"),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.85f)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
-            ) {
-                Text(
-                    text = "شروع به کار با لانچر (Continue to Oria UI)",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
             Text(
-                text = "توجه: در صورت عدم اعطای دسترسی، لانچر بدون مشکل شروع به کار می‌کند و در بخش نوتیفیکیشن‌ها برای اعطای دسترسی به شما یادآوری خواهد کرد.",
+                text = if (allPermissionsGranted) "همه‌ی دسترسی‌ها فعال هستند؛ Oria UI آماده‌ی اجراست."
+                else "برای اجرای Oria UI باید همه‌ی دسترسی‌های نمایش‌داده‌شده را در تنظیمات رسمی Android تأیید کنید. تا آن زمان لانچر قفل می‌ماند.",
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.5f),
                 lineHeight = 16.sp,

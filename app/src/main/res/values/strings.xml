@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Oria UI</string>
+    <string name="accessibility_service_label">Oria UI system controls</string>
+    <string name="accessibility_service_description">اجازه می‌دهد Oria UI فقط با فرمان صریح کاربر، اقدام‌هایی مثل باز کردن تنظیمات سریع، اعلان‌ها، بازگشت، خانه و قفل صفحه را اجرا کند. محتوای صفحه خوانده نمی‌شود.</string>
 </resources>

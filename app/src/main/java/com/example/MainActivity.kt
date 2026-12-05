@@ -1,11 +1,7 @@
 package com.example
 
 import android.Manifest
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import com.example.service.TopTouchInterceptorService
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -69,38 +65,10 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var launcherViewModel: LauncherViewModel
 
-    private val controlCenterReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == "com.example.OPEN_CONTROL_CENTER") {
-                if (::launcherViewModel.isInitialized) {
-                    launcherViewModel.toggleControlCenter(true)
-                }
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideSystemStatusBar()
-
-        try {
-            val serviceIntent = Intent(this, TopTouchInterceptorService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                androidx.core.content.ContextCompat.startForegroundService(this, serviceIntent)
-            } else {
-                startService(serviceIntent)
-            }
-        } catch (e: Exception) {
-            // ignore
-        }
-
-        val filter = IntentFilter("com.example.OPEN_CONTROL_CENTER")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(controlCenterReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(controlCenterReceiver, filter)
-        }
 
         val database = LauncherDatabase.getDatabase(applicationContext)
         val appsRepository = AppsRepository(applicationContext, database.pinnedAppDao())
@@ -153,6 +121,12 @@ class MainActivity : ComponentActivity() {
             val hasNotificationPermission by launcherViewModel.hasNotificationPermission.collectAsState()
             val isDefaultLauncher by launcherViewModel.isDefaultLauncher.collectAsState()
             val isPermissionDialogOpen by launcherViewModel.isPermissionDialogOpen.collectAsState()
+            val accessibilityEnabled by launcherViewModel.accessibilityEnabled.collectAsState()
+            val notificationListenerEnabled by launcherViewModel.notificationListenerEnabled.collectAsState()
+            val overlayEnabled by launcherViewModel.overlayEnabled.collectAsState()
+            val writeSettingsEnabled by launcherViewModel.writeSettingsEnabled.collectAsState()
+            val notificationPolicyEnabled by launcherViewModel.notificationPolicyEnabled.collectAsState()
+            val hasMissingPermissions by launcherViewModel.hasMissingPermissions.collectAsState()
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions()
@@ -184,20 +158,8 @@ class MainActivity : ComponentActivity() {
                 launcherViewModel.checkAndRefreshPermissions(this@MainActivity)
                 launcherViewModel.startPermissionReminderTicker(this@MainActivity)
 
-                val hasMissing = !launcherViewModel.hasCameraPermission.value ||
-                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !launcherViewModel.hasNotificationPermission.value) ||
-                        !launcherViewModel.isDefaultLauncher.value
-
-                if (intent.getBooleanExtra("open_permissions", false) || hasMissing) {
+                if (intent.getBooleanExtra("open_permissions", false) || hasMissingPermissions) {
                     launcherViewModel.togglePermissionDialog(true)
-                    val permsToAsk = mutableListOf<String>()
-                    if (!launcherViewModel.hasCameraPermission.value) permsToAsk.add(Manifest.permission.CAMERA)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !launcherViewModel.hasNotificationPermission.value) {
-                        permsToAsk.add(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    if (permsToAsk.isNotEmpty()) {
-                        permissionLauncher.launch(permsToAsk.toTypedArray())
-                    }
                 }
             }
 
@@ -569,10 +531,16 @@ class MainActivity : ComponentActivity() {
 
                     // Oria Permission Setup Dialog (Total Mobile Transformation Privileges)
                     OriaPermissionSetupDialog(
-                        isOpen = isPermissionDialogOpen,
+                        isOpen = isPermissionDialogOpen || hasMissingPermissions,
                         hasCameraPermission = hasCameraPermission,
                         hasNotificationPermission = hasNotificationPermission,
                         isDefaultLauncher = isDefaultLauncher,
+                        accessibilityEnabled = accessibilityEnabled,
+                        notificationListenerEnabled = notificationListenerEnabled,
+                        overlayEnabled = overlayEnabled,
+                        writeSettingsEnabled = writeSettingsEnabled,
+                        notificationPolicyEnabled = notificationPolicyEnabled,
+                        allPermissionsGranted = !hasMissingPermissions,
                         onRequestPermissions = {
                             val perms = mutableListOf<String>()
                             if (!hasCameraPermission) perms.add(Manifest.permission.CAMERA)
@@ -586,8 +554,15 @@ class MainActivity : ComponentActivity() {
                         onSetDefaultLauncher = {
                             launcherViewModel.openDefaultHomeSettings(this@MainActivity)
                         },
+                        onOpenAccessibilitySettings = { launcherViewModel.openAccessibilitySettings(this@MainActivity) },
+                        onOpenNotificationListenerSettings = { launcherViewModel.openNotificationListenerSettings(this@MainActivity) },
+                        onOpenOverlaySettings = { launcherViewModel.openOverlaySettings(this@MainActivity) },
+                        onOpenWriteSettings = { launcherViewModel.openWriteSettings(this@MainActivity) },
+                        onOpenNotificationPolicySettings = { launcherViewModel.openNotificationPolicySettings(this@MainActivity) },
                         onDismiss = {
-                            launcherViewModel.togglePermissionDialog(false)
+                            if (!hasMissingPermissions) {
+                                launcherViewModel.togglePermissionDialog(false)
+                            }
                         }
                     )
                 }
@@ -636,11 +611,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        try {
-            unregisterReceiver(controlCenterReceiver)
-        } catch (e: Exception) {
-            // ignore
-        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

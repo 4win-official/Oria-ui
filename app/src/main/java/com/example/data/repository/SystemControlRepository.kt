@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import com.example.data.model.VolumeOverlayState
 import com.example.data.model.VolumeStreamInfo
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -218,7 +219,19 @@ class SystemControlRepository(private val context: Context) {
     }
 
     fun setBrightness(level: Float) {
-        _brightnessLevel.value = level.coerceIn(0.05f, 1.0f)
+        val normalized = level.coerceIn(0.05f, 1.0f)
+        _brightnessLevel.value = normalized
+        try {
+            if (Settings.System.canWrite(context)) {
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS,
+                    (normalized * 255f).toInt().coerceIn(1, 255)
+                )
+            }
+        } catch (_: SecurityException) {
+            // Keep the in-app HUD usable when the optional write-settings access is off.
+        }
     }
 
     fun toggleRingerMode(): Int {
@@ -248,7 +261,9 @@ class SystemControlRepository(private val context: Context) {
             val usedMb = (totalMb - availMb).coerceAtLeast(1)
             val percent = ((usedMb.toFloat() / totalMb.toFloat()) * 100).toInt()
             RamStats(
-                usedMb = (usedMb / 10).coerceIn(28, 85), // Estimated ultra-lean launcher RAM footprint
+                // Report the device-wide estimate from ActivityManager; do not present
+                // an invented "launcher footprint" as if it were process memory.
+                usedMb = usedMb,
                 totalMb = totalMb,
                 usedPercentage = percent
             )
